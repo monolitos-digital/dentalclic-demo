@@ -238,6 +238,7 @@ h2.pt{font:italic 600 26px/1.2 'Cormorant Garamond',serif;margin:24px 0 4px}
 <section class="pg" id="pg-orcs" hidden>
 <div class="hd"><h1>Orçamentos</h1><button type="button" class="btn pri sm" id="or-novo">+ Novo orçamento</button></div>
 <div class="kpis" id="or-kpi"></div>
+<button type="button" class="btn sm" id="or-rel" style="margin:0 0 6px">Relatório de faturamento</button>
 <div class="seg" id="or-filt" role="group" aria-label="Filtrar"><button type="button" data-f="aberto">Abertos</button><button type="button" data-f="aprovado">Aprovados</button><button type="button" data-f="perdido">Perdidos</button><button type="button" data-f="">Todos</button></div>
 <div class="list" id="or-list"></div>
 </section>
@@ -1223,7 +1224,7 @@ async function aposFicha(R,blob,name){try{let pid=fichaPid;const nome=v(aba==='a
   if(!p){p={id:uid(),nome,criado:Date.now()}}if(aba==='anamnese'){const m={tel:v('a-tel'),cpf:v('a-cpf'),email:v('a-email'),end:v('a-end')};for(const k in m)if(m[k]&&!p[k])p[k]=m[k]}else if(aba==='termo'&&!p.cpf&&v('t-cpf'))p.cpf=v('t-cpf');
   await save('pac',p);dls();pid=p.id;fichaPid=pid;$('#f-pac').value=p.nome;updVinc()}
  if(!pid)return'';const fk=aba==='termo'?'termo-'+tTipo:aba;const id=fichaDoc[fk]||uid();fichaDoc[fk]=id;
- await save('doc',{id,pid,tipo:aba,titulo:aba==='anamnese'?'Ficha de Anamnese':aba==='termo'?TERMOS[tTipo].hist:aba==='recibo'?'Recibo · '+money(rcVal()):(rTipo==='anti'?'Receita de antimicrobiano':'Receita'),data:v('data')||hoje(),nome:name,blob,prev:prevURL(R.pages[0])});
+ await save('doc',{id,pid,tipo:aba,titulo:aba==='anamnese'?'Ficha de Anamnese':aba==='termo'?TERMOS[tTipo].hist:aba==='recibo'?'Recibo · '+money(rcVal()):(rTipo==='anti'?'Receita de antimicrobiano':'Receita'),data:v('data')||hoje(),nome:name,blob,prev:prevURL(R.pages[0]),...(aba==='recibo'?{rec:{valor:rcVal(),pgto:v('rc-pgto'),ref:v('rc-ref'),pagador:v('rc-nome'),parc:v('rc-parc'),orc:rcOrcId}}:{})});
  return' · guardado no histórico de '+pacById(pid).nome}catch(_){return''}}
 
 /* ---------- ajustes ---------- */
@@ -1343,10 +1344,11 @@ $('#rc-val').oninput=rcExt;$('#rc-val').onblur=()=>{const n=rcVal();if(n>0)$('#r
 function rcPid(){if(fichaPid)return fichaPid;const p=pacByNome(v('rc-nome'));return p&&p.id}
 function rcOrcs(){const pid=rcPid(),l=pid?D.orc.filter(o=>o.pid===pid&&o.itens.length).sort((a,b)=>b.data.localeCompare(a.data)):[];
  $('#rc-orc').innerHTML='<option value="">'+(l.length?'Puxar valor e procedimentos de um orçamento…':'Sem orçamentos deste paciente')+'</option>'+l.map(o=>`<option value="${o.id}">${brD(o.data)} · ${ORL[o.status]} · ${money(totOrc(o).total)}</option>`).join('');$('#rc-orc').disabled=!l.length}
-function rcDoOrc(o){$('#rc-ref').value=o.itens.map(i=>(+i.qtd>1?i.qtd+'× ':'')+i.nome+(i.dente?' (dente '+i.dente+')':'')).join('; ');
+let rcOrcId='';
+function rcDoOrc(o){rcOrcId=o.id;$('#rc-ref').value=o.itens.map(i=>(+i.qtd>1?i.qtd+'× ':'')+i.nome+(i.dente?' (dente '+i.dente+')':'')).join('; ');
  $('#rc-val').value=totOrc(o).total.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});if(o.pgto&&!v('rc-pgto'))$('#rc-pgto').value=o.pgto;rcExt()}
 $('#rc-orc').onchange=()=>{const o=D.orc.find(x=>x.id===$('#rc-orc').value);$('#rc-orc').value='';if(!o)return;rcDoOrc(o);toast('Orçamento incluído. Ajuste o valor se for uma parcela.')};
-$('#rc-nome').onchange=rcOrcs;
+$('#rc-nome').onchange=()=>{rcOrcId='';rcOrcs()};
 $('#rc-docprof').oninput=()=>{CFG.docProf=$('#rc-docprof').value;saveCfg()};$('#rc-endprof').oninput=()=>{CFG.endProf=$('#rc-endprof').value;$('#r-endprof').value=CFG.endProf;saveCfg()};
 function rcCarregaCfg(){$('#rc-docprof').value=CFG.docProf||'';$('#rc-endprof').value=CFG.endProf||''}
 function validaRecibo(e){if(!v('rc-nome'))e.push('o nome de quem pagou');if(!(rcVal()>0))e.push('o valor recebido');if(!v('rc-ref'))e.push('a que se refere o pagamento')}
@@ -1359,11 +1361,63 @@ function buildRecibo(){const n=rcVal(),R=new Doc('Recibo',`Recibo emitido em ${n
  R.fields([['Recebido por',PROF+' – '+CONFIG.cro,1]]);
  if(v('rc-docprof')||v('rc-endprof'))R.fields([['CPF/CNPJ',v('rc-docprof'),.32],['Endereço',v('rc-endprof'),.68]]);
  R.y+=8;R.dateLine(dataExt().txt);R.sigs([{pad:pads.prc,l:PROF+' – '+CONFIG.cro}]);return R}
-function limpaRecibo(){$('#rc-docprof').value=CFG.docProf||'';$('#rc-endprof').value=CFG.endProf||'';$('#rc-ext').textContent='';$('#rc-err').textContent='';rcOrcs()}
+function limpaRecibo(){rcOrcId='';$('#rc-docprof').value=CFG.docProf||'';$('#rc-endprof').value=CFG.endProf||'';$('#rc-ext').textContent='';$('#rc-err').textContent='';rcOrcs()}
 function abrirRecibo(o){const p=pacById(o.pid);go('fichas');if(p)vincular(p);show('recibo');rcDoOrc(o);if(p&&p.cpf&&!v('rc-cpf'))$('#rc-cpf').value=p.cpf;rcOrcs()}
 $('#sig-prof-rc').textContent='Assinatura – '+PROF+' – '+CONFIG.cro;
 
 $('#oe-rc').onclick=()=>{if(!OE.itens.length){toast('Inclua ao menos um procedimento');return}abrirRecibo(OE)};
+
+/* ---------- relatório de faturamento ---------- */
+const FPG=['Pix','Dinheiro','Cartão de débito','Cartão de crédito','Transferência bancária','Boleto'];
+function fpgNome(s){s=String(s||'').trim();if(!s)return'Não informada';const k=norm(s);const f=FPG.find(x=>norm(x)===k||k.startsWith(norm(x)));if(f)return f;if(/^pix/.test(k))return'Pix';if(/cr[eé]dito/.test(k))return'Cartão de crédito';if(/d[eé]bito/.test(k))return'Cartão de débito';return s[0].toUpperCase()+s.slice(1)}
+function recibosTodos(){return D.doc.filter(d=>d.tipo==='recibo').map(d=>{const r=d.rec||{};const val=r.valor!=null?+r.valor:num(String(d.titulo||'').split('·').pop());
+ return{id:d.id,data:d.data||'',pid:d.pid,valor:val||0,pgto:fpgNome(r.pgto),ref:r.ref||'',pagador:r.pagador||(pacById(d.pid)||{}).nome||'—',orc:r.orc||'',antigo:!d.rec}})}
+function relPer(k,de,ate){const h=HOJE(),m=h.slice(0,7),y=h.slice(0,4);const mesIni=n=>{const d=toD(m+'-01');d.setMonth(d.getMonth()+n);return isoD(d)};
+ if(k==='mes')return[m+'-01',m+'-31'];if(k==='ant'){const a=mesIni(-1).slice(0,7);return[a+'-01',a+'-31']}
+ if(k==='tri')return[mesIni(-2),m+'-31'];if(k==='ano')return[y+'-01-01',y+'-12-31'];
+ const a=de||m+'-01',b=ate||h;return a<=b?[a,b]:[b,a]}
+function relDados(a,b){const dentro=s=>s&&s>=a&&s<=b;const rcT=recibosTodos();
+ const rec=rcT.filter(r=>dentro(r.data)).sort((x,y)=>x.data.localeCompare(y.data));const recTot=rec.reduce((s,r)=>s+r.valor,0);
+ const porPg={};rec.forEach(r=>{porPg[r.pgto]=(porPg[r.pgto]||0)+r.valor});const pg=Object.entries(porPg).sort((x,y)=>y[1]-x[1]);
+ const apr=D.orc.filter(o=>o.status==='aprovado'&&dentro(o.dtAprov||o.data));const aprTot=apr.reduce((s,o)=>s+totOrc(o).total,0);
+ const perd=D.orc.filter(o=>o.status==='perdido'&&dentro(o.data)).length;const fech=apr.length+perd?Math.round(100*apr.length/(apr.length+perd))+'%':'–';
+ const proc={};apr.forEach(o=>o.itens.forEach(i=>{const k=i.nome||'Procedimento';const q=+i.qtd||1;proc[k]=proc[k]||{q:0,v:0};proc[k].q+=q;proc[k].v+=(+i.valor||0)*q}));
+ const pr=Object.entries(proc).sort((x,y)=>y[1].v-x[1].v);
+ const saldo=apr.reduce((s,o)=>{const t=totOrc(o).total;const pago=rcT.filter(r=>r.orc===o.id||(!r.orc&&r.pid===o.pid&&r.data>=o.data)).reduce((x,r)=>x+r.valor,0);return s+Math.max(0,t-pago)},0);
+ const at=D.con.filter(c=>c.status==='atendido'&&dentro(c.data));const pacAt=new Set(at.map(c=>c.pid)).size;
+ return{a,b,rec,recTot,pg,apr,aprTot,fech,pr,saldo,at:at.length,pacAt,antigos:rec.some(r=>r.antigo)}}
+let relK='mes',relDe='',relAte='';
+function relHTML(d){const pct=v=>d.recTot?Math.round(100*v/d.recTot)+'%':'';
+ const linha=(l,v,s)=>`<div class="it" style="cursor:default"><span class="m"><b>${esc(l)}</b>${s?`<small>${esc(s)}</small>`:''}</span><span class="v">${v}</span></div>`;
+ return `<p class="lead" style="margin-top:10px">${brD(d.a)} a ${brD(d.b>HOJE()&&d.a<=HOJE()?HOJE():d.b)}</p>
+ <div class="kpis"><div class="kpi"><small>Recebido (${d.rec.length} recibo${d.rec.length===1?'':'s'})</small><b>${money(d.recTot)}</b></div><div class="kpi"><small>Aprovado (${d.apr.length} orçamento${d.apr.length===1?'':'s'})</small><b>${money(d.aprTot)}</b></div><div class="kpi"><small>Fechamento</small><b>${d.fech}</b></div></div>
+ <p class="note">Pacientes atendidos: <b>${d.pacAt}</b> (${d.at} consulta${d.at===1?'':'s'} marcada${d.at===1?'':'s'} como atendida${d.at===1?'':'s'}).<br>A receber dos orçamentos aprovados no período (estimativa, descontando os recibos do paciente): <b>${money(d.saldo)}</b></p>
+ <h3 style="font:700 15px Lato,sans-serif;margin:16px 0 0">Recebido por forma de pagamento</h3><div class="list">${d.pg.length?d.pg.map(([k,v])=>linha(k,money(v),pct(v))).join(''):'<p class="note">Nenhum recibo no período.</p>'}</div>
+ <h3 style="font:700 15px Lato,sans-serif;margin:16px 0 0">Procedimentos aprovados</h3><div class="list">${d.pr.length?d.pr.slice(0,10).map(([k,o])=>linha(k,money(o.v),o.q+'×')).join(''):'<p class="note">Nenhum orçamento aprovado no período.</p>'}</div>
+ ${d.antigos?'<p class="note">Recibos emitidos antes desta atualização aparecem com a forma de pagamento "Não informada".</p>':''}`}
+function relatorio(){modal(`<h2>Relatório de faturamento</h2><div class="tsel" id="rl-per" role="group" aria-label="Período" style="margin-top:12px">${[['mes','Este mês'],['ant','Mês anterior'],['tri','Últimos 3 meses'],['ano','Este ano'],['per','Escolher datas']].map(([k,t])=>`<button type="button" data-k="${k}" aria-pressed="${k===relK}">${t}</button>`).join('')}</div>
+ <div class="grid" id="rl-datas" style="margin-top:10px"${relK==='per'?'':' hidden'}><label class="f c3">De<input type="date" id="rl-de" value="${relDe}"></label><label class="f c3">Até<input type="date" id="rl-ate" value="${relAte}"></label></div>
+ <div id="rl-res"></div><div class="acts" style="margin-top:16px"><button type="button" class="btn pri" id="rl-pdf">Gerar PDF</button><button type="button" class="btn" id="rl-x">Fechar</button></div>`);
+ const upd=()=>{const[a,b]=relPer(relK,relDe,relAte);$('#rl-res').innerHTML=relHTML(relDados(a,b))};
+ mds.querySelectorAll('#rl-per button').forEach(b=>b.onclick=()=>{relK=b.dataset.k;mds.querySelectorAll('#rl-per button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('#rl-datas').hidden=relK!=='per';if(relK==='per'&&!relDe){relDe=HOJE().slice(0,7)+'-01';relAte=HOJE();$('#rl-de').value=relDe;$('#rl-ate').value=relAte}upd()});
+ $('#rl-de').onchange=()=>{relDe=$('#rl-de').value;upd()};$('#rl-ate').onchange=()=>{relAte=$('#rl-ate').value;upd()};
+ $('#rl-x').onclick=fecharMd;
+ $('#rl-pdf').onclick=async()=>{const b=$('#rl-pdf');b.disabled=true;b.textContent='Gerando…';try{const[a,c]=relPer(relK,relDe,relAte);const d=relDados(a,c);const R=buildRel(d);const blob=await toPDF(R.pages);const name='Relatório de faturamento - '+a+' a '+c+'.pdf';mdClose=null;fecharMd();abrirPDF(prevURL(R.pages[0]),blob,name,R.pages.length)}
+  catch(e){console.error(e);toast('Não foi possível gerar o PDF neste aparelho');b.disabled=false;b.textContent='Gerar PDF'}};
+ upd()}
+function buildRel(d){const n=new Date();const R=new Doc('Relatório de Faturamento',`Relatório gerado em ${n.toLocaleDateString('pt-BR')} às ${n.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}.`);
+ const pct=v=>d.recTot?' ('+Math.round(100*v/d.recTot)+'%)':'';const cut=(s,k)=>String(s||'').length>k?String(s).slice(0,k-1)+'…':String(s||'');
+ R.fields([['Período',brD(d.a)+' a '+brD(d.b),.5],['Profissional',PROF+' – '+CONFIG.cro,.5]]);
+ R.sec('Resumo');
+ R.fields([['Recebido',money(d.recTot)+' · '+d.rec.length+' recibo(s)',.5],['Aprovado',money(d.aprTot)+' · '+d.apr.length+' orçamento(s)',.5]]);
+ R.fields([['Fechamento',d.fech,.5],['Atendidos',d.pacAt+' paciente(s) · '+d.at+' consulta(s)',.5]]);
+ R.fields([['A receber dos aprovados (estimativa)',money(d.saldo),1]]);
+ R.sec('Recebido por forma de pagamento');if(d.pg.length)d.pg.forEach(([k,v])=>R.fields([[k,money(v)+pct(v),1]]));else R.text('Nenhum recibo no período.');
+ R.sec('Procedimentos aprovados');if(d.pr.length)d.pr.forEach(([k,o])=>R.fields([[cut(k,48)+' ('+o.q+'×)',money(o.v),1]]));else R.text('Nenhum orçamento aprovado no período.');
+ R.sec('Recibos emitidos');if(d.rec.length)d.rec.forEach(r=>R.text(brD(r.data)+'  ·  '+cut(r.pagador,34)+'  ·  '+r.pgto+'  ·  '+money(r.valor)));else R.text('Nenhum recibo no período.');
+ if(d.antigos){R.y+=6;R.text('Recibos emitidos antes desta função aparecem com forma de pagamento "Não informada".')}
+ return R}
+$('#or-rel').onclick=relatorio;
 /* ---------- início ---------- */
 
 /* ---------- demo: pacientes de exemplo (fictícios) ---------- */
@@ -1443,6 +1497,7 @@ const INCLUIDO=[
  ['Dia a dia do consultório',['Agenda por dia e por semana, com confirmação da consulta pelo WhatsApp em um toque','Lembrete de retorno e manutenção periódica','Pacientes com histórico de consultas, orçamentos e documentos']],
  ['Orçamento ilustrado',['Orçamento com imagens de cada procedimento: o paciente entende e aprova na hora','Assinatura do paciente na tela e PDF pronto para enviar','Acompanhamento: em aberto, aprovado ou não fechou (com o motivo)']],
  ['Fichas e documentos',['Ficha de anamnese com assinatura na tela','Termos de consentimento: implante, extração, facetas em resina, prova dos dentes e recebimento de prótese','Receita simples e de antimicrobiano (duas vias)','Recibo com valor por extenso']],
+ ['Faturamento',['Relatório de faturamento do mês, do trimestre, do ano ou de datas que você escolher','Recebido por forma de pagamento, orçamentos aprovados, taxa de fechamento e pacientes atendidos, com PDF']],
  ['Segurança',['Cópia de segurança protegida por senha','Funciona no celular e no computador, até sem internet']]];
 const AO_CONTRATAR=['Sua logomarca e suas cores no app e nos documentos','Endereço próprio (seunome.dentalclic.com.br)','Documentos sem marca d\'água','Instalação nos seus aparelhos e orientação de uso','Suporte pelo WhatsApp e atualizações'];
 const AJUDA=[
@@ -1453,6 +1508,7 @@ const AJUDA=[
  ['Orçamento ilustrado','<p>Em <b>Orçamentos → + Novo orçamento</b>, escolha os procedimentos pelas imagens. Cada um mostra uma explicação simples para o paciente.</p><p>Organize em etapas, aplique desconto, colha a assinatura do paciente na tela e gere o PDF ou envie pelo WhatsApp.</p>'],
  ['Fichas e termos','<p>Na aba <b>Fichas</b> ficam a Anamnese, os Termos, a Receita e o Recibo.</p><p>Escolha o paciente, preencha, peça a assinatura na tela e toque em <b>Gerar PDF</b>. O documento fica salvo no histórico do paciente.</p>'],
  ['Receita e recibo','<p>A receita pode ser simples ou de antimicrobiano (duas vias: paciente e farmácia, para imprimir e assinar à mão).</p><p>O recibo puxa o valor do orçamento e escreve por extenso.</p>'],
+ ['Relatório de faturamento','<p>Em <b>Orçamentos → Relatório de faturamento</b>, escolha o período (este mês, mês anterior, últimos 3 meses, este ano ou datas livres).</p><p>O relatório soma os <b>recibos emitidos</b> (por forma de pagamento), os <b>orçamentos aprovados</b>, a taxa de fechamento e os pacientes atendidos. Toque em <b>Gerar PDF</b> para guardar ou enviar ao contador.</p>'],
  ['Ajustes','<p>Cadastre seus procedimentos e preços (eles aparecem no orçamento), os locais de atendimento, a duração padrão da consulta e as mensagens de confirmação e retorno.</p>'],
  ['Cópia de segurança','<p>Em <b>Ajustes → Cópia de segurança</b>, crie uma senha e gere o arquivo. Guarde no Google Drive, no e-mail ou no computador. Sem a senha, ninguém abre o arquivo.</p>'],
  ['Contratar','<p>Gostou? Toque em <b>Quero contratar</b>. Montamos o app com a sua logomarca e o seu endereço, instalamos nos seus aparelhos e ensinamos a usar.</p>']];
